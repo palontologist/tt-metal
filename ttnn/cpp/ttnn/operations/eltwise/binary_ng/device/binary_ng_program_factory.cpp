@@ -15,6 +15,8 @@
 #include <tt-metalium/workload/legacy/circular_buffer.hpp>
 #include <tt-metalium/utils/math.hpp>
 
+#include <tt-metalium/bfloat16.hpp>
+
 #include <algorithm>
 #include <numeric>
 #include <variant>
@@ -868,10 +870,21 @@ void for_each_core_runtime_args(
     if (b.has_value() && (operation_attributes.binary_op_type == BinaryOpType::WHERE_TTS ||
                           operation_attributes.binary_op_type == BinaryOpType::WHERE_TST)) {
         // The kernel bit-casts float scalars as one fp32 word, so pack them as fp32.
+        // For bf16 value tensors, round to nearest-even bf16 first to match torch and avoid
+        // SFPSTORE truncation toward zero in 16-bit DST. The rounded value is exactly
+        // representable in fp32, so this is also correct when DST is 32-bit.
         const auto value_dtype = b->dtype();
         const bool int_fill = value_dtype == DataType::INT32 || value_dtype == DataType::UINT32;
-        compute_scalar_value = pack_scalar_runtime_arg(
-            operation_attributes.scalar.value(), int_fill ? value_dtype : DataType::FLOAT32, false);
+        if (int_fill) {
+            compute_scalar_value = pack_scalar_runtime_arg(operation_attributes.scalar.value(), value_dtype, false);
+        } else {
+            auto scalar_f = std::visit(
+                [](auto v) { return static_cast<float>(v); }, operation_attributes.scalar.value());
+            if (value_dtype == DataType::BFLOAT16) {
+                scalar_f = static_cast<float>(bfloat16(scalar_f));
+            }
+            compute_scalar_value = std::bit_cast<uint32_t>(scalar_f);
+        }
     }
     // Scalar operand (no b): goes to the writer (tile path) or reader (row-major path); 0 when b is a tensor.
     // An 8-bit sub packs its scalar as INT32 and reads the 8-bit tensor as a zero-extended byte since the

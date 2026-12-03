@@ -15,6 +15,14 @@ CASES = {
         ttnn.where(t["m"], sc, -sc),
         torch.where(t["M"] != 0, s, -s).to(torch.bfloat16),
     ),
+    "where(m, s, b)": lambda t, s, st, sc: (
+        ttnn.where(t["m"], sc, t["b"]),
+        torch.where(t["M"] != 0, s, t["B"]).to(torch.bfloat16),
+    ),
+    "where(m, a, s)": lambda t, s, st, sc: (
+        ttnn.where(t["m"], t["a"], sc),
+        torch.where(t["M"] != 0, t["A"], s).to(torch.bfloat16),
+    ),
     "clamp(x, -|s|, |s|)": lambda t, s, st, sc: (
         ttnn.clamp(t["a"], min=-abs(sc), max=abs(sc)),
         torch.clamp(t["A"], -abs(s), abs(s)),
@@ -52,7 +60,7 @@ def test_bf16_scalar_is_rounded_to_nearest(case, scalar, device):
     s = torch.tensor(scalar).to(torch.bfloat16).item()
     to_device = lambda x: ttnn.from_torch(x, dtype=ttnn.bfloat16, layout=ttnn.TILE_LAYOUT, device=device)
     Z = torch.where(M != 0, A, torch.zeros_like(A))
-    tensors = {"A": A, "M": M, "Z": Z, "a": to_device(A), "b": to_device(B), "m": to_device(M), "z": to_device(Z)}
+    tensors = {"A": A, "B": B, "M": M, "Z": Z, "a": to_device(A), "b": to_device(B), "m": to_device(M), "z": to_device(Z)}
     st = to_device(torch.full(SHAPE, s, dtype=torch.bfloat16))
 
     output_tensor, expected = CASES[case](tensors, s, st, scalar)
